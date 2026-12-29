@@ -1,4 +1,6 @@
 import os
+from typing import Any
+
 import folium
 import streamlit as st
 from dotenv import load_dotenv
@@ -8,6 +10,8 @@ from agent import run_travel_agent
 from tools import geocode_location
 
 load_dotenv()
+
+DEFAULT_COORDS: tuple[float, float] = (24.8607, 67.0011)
 
 st.set_page_config(
     page_title="TravelMate AI",
@@ -45,6 +49,33 @@ div[data-testid="stChatInput"] { border-radius:18px; }
 """,
     unsafe_allow_html=True,
 )
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cached_geocode(place: str) -> Any:
+    return geocode_location(place)
+
+
+def _normalize_coords(raw_coords: Any) -> tuple[float, float]:
+    """Safely normalize geocoder output to (lat, lon) or fall back to Karachi."""
+    if isinstance(raw_coords, dict):
+        lat = raw_coords.get("lat", raw_coords.get("latitude"))
+        lon = raw_coords.get("lon", raw_coords.get("lng", raw_coords.get("longitude")))
+        if lat is not None and lon is not None:
+            try:
+                return float(lat), float(lon)
+            except (TypeError, ValueError):
+                return DEFAULT_COORDS
+        return DEFAULT_COORDS
+
+    if isinstance(raw_coords, (list, tuple)) and len(raw_coords) >= 2:
+        try:
+            return float(raw_coords[0]), float(raw_coords[1])
+        except (TypeError, ValueError):
+            return DEFAULT_COORDS
+
+    return DEFAULT_COORDS
+
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -93,11 +124,20 @@ st.markdown(
 
 c1, c2, c3 = st.columns(3)
 with c1:
-    st.markdown('<div class="feature"><b>Smart Itineraries</b><br><small>Day-by-day plans tailored to your pace.</small></div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="feature"><b>Smart Itineraries</b><br><small>Day-by-day plans tailored to your pace.</small></div>',
+        unsafe_allow_html=True,
+    )
 with c2:
-    st.markdown('<div class="feature"><b>Live Context</b><br><small>Weather checks and destination search.</small></div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="feature"><b>Live Context</b><br><small>Weather checks and destination search.</small></div>',
+        unsafe_allow_html=True,
+    )
 with c3:
-    st.markdown('<div class="feature"><b>Interactive Map</b><br><small>Pin destinations directly on Folium.</small></div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="feature"><b>Interactive Map</b><br><small>Pin destinations directly on Folium.</small></div>',
+        unsafe_allow_html=True,
+    )
 
 st.markdown("")
 
@@ -123,14 +163,15 @@ with chat_col:
                         user_message=prompt,
                         conversation_history=st.session_state.messages[:-1],
                         gemini_api_key=gemini_key.strip(),
-                        tavily_api_key=tavily_api_key.strip(),
+                        tavily_api_key=tavily_key.strip(),
                         model_name=model_name.strip(),
                         currency=currency,
                         travel_style=travel_style,
                     )
                     reply = result.get("response", "No response returned.")
-                    if result.get("destination"):
-                        st.session_state.map_target = result["destination"]
+                    destination = result.get("destination")
+                    if isinstance(destination, str) and destination.strip():
+                        st.session_state.map_target = destination.strip()
                 except Exception as exc:
                     reply = f"Agent error: `{exc}`"
 
@@ -141,9 +182,13 @@ with chat_col:
 
 with map_col:
     st.markdown("#### Destination Map")
-    coords = geocode_location(st.session_state.map_target)
-    lat, lon = coords if coords else (24.8607, 67.0011)
+    target = st.session_state.map_target or "Karachi, Pakistan"
+    try:
+        raw_coords = _cached_geocode(target)
+    except Exception:
+        raw_coords = None
+    lat, lon = _normalize_coords(raw_coords)
     fmap = folium.Map(location=[lat, lon], zoom_start=11)
-    folium.Marker([lat, lon], popup=st.session_state.map_target, tooltip=st.session_state.map_target).add_to(fmap)
+    folium.Marker([lat, lon], popup=target, tooltip=target).add_to(fmap)
     st_folium(fmap, height=420, use_container_width=True)
-    st.markdown(f'<div class="caption-muted">Showing: {st.session_state.map_target}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="caption-muted">Showing: {target}</div>', unsafe_allow_html=True)
