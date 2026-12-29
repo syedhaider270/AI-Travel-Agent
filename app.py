@@ -69,7 +69,7 @@ with st.sidebar:
                                type="password", help="Get a key from Google AI Studio.")
     tavily_key = st.text_input("Tavily API key", value=secret_or_env("TAVILY_API_KEY"),
                                type="password", help="Required for destination research.")
-    model_name = st.text_input("Gemini model", value=secret_or_env("GEMINI_MODEL") or "gemini/gemini-2.5-flash")
+    model_name = st.text_input("Gemini model", value=secret_or_env("GEMINI_MODEL") or "models/gemini-3.5-flash-lite"")
     st.caption("Open-Meteo weather and geocoding are keyless for eligible non-commercial use.")
     st.markdown("---")
     st.markdown("### 🧭 Travel preferences")
